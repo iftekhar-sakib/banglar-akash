@@ -9,6 +9,7 @@
 ## কী কী আছে
 
 - **জীবন্ত আকাশ:** এই মুহূর্তে বা যেকোনো দিনে তারা, গ্রহ, চাঁদ আর ছায়াপথ কোথায়, টেনে ঘুরিয়ে দেখো
+- **আকাশে ধরো:** ফোন যেদিকে ঘোরাবে, আকাশও সেদিকে ঘুরবে। কোনো তারা বাছলে তীর দেখিয়ে খুঁজে দেবে
 - **বাংলা নাম:** লুব্ধক, স্বাতী, রোহিণী, কালপুরুষ, সপ্তর্ষি। ৮৮টা তারামণ্ডলের সবগুলোর বাংলা নাম
 - **আজ রাতে কী দেখব:** কোন দিকে তাকাবে আর দিগন্ত থেকে কত মুঠো উপরে, সহজ কথায়
 - **তারার গল্প:** ধ্রুব, অরুন্ধতী, কৃত্তিকা, আর বাংলা মাসের নাম কোন নক্ষত্র থেকে এলো
@@ -22,6 +23,7 @@
 A planetarium that runs in the browser, built around Bangla star names and stories.
 
 - Live sky with 5,044 stars, the planets, the Moon and its phase, the Milky Way, dusk and dawn
+- Point a phone at the sky and the map follows it, with arrows that lead to any star or planet you choose
 - A guide to what is visible tonight, with directions measured in fists at arm's length
 - Stories behind the stars, including the nakshatras that gave the Bangla months their names
 - A birthday sky that can be saved as a picture
@@ -43,6 +45,7 @@ The Bangla calendar follows the official Bangladesh version. Dates before April 
 |---|---|
 | `astro.js` | Positions, rising and setting, local time, Bangla calendar |
 | `guide.js` | Tonight's guide, coming events, search, descriptions |
+| `point.js` | Turns phone sensor angles into a direction |
 | `render.js` | Draws the sky |
 | `poster.js` | Draws the birthday picture |
 | `app.js` | Buttons, panels and touch control |

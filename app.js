@@ -10,12 +10,14 @@
   const state = {
     lang: store.get('lang') === 'en' ? 'en' : 'bn',
     place: PLACES.find(p => p.en === store.get('place')) || PLACES[0],
-    date: new Date(), live: true, playing: false, selected: null, panel: null,
+    date: new Date(), live: true, playing: false, pointing: false, locked: false, selected: null, panel: null,
     view: { az: 135, alt: 24, fov: 72 },
     layers: { lines: true, names: true, milky: true, ground: true }
   };
   const T = (bn, en) => state.lang === 'bn' ? bn : en;
   const searchList = Guide.index();
+  const phone = () => innerWidth <= 820;
+  let homeFov = 0;
   let dirty = true, frame = null, flight = null, bodyCache = {}, birth = null, noticeTimer = 0;
 
   function el(tag, props = {}, ...children) {
@@ -38,10 +40,14 @@
     return bodyCache.list;
   }
   function render(now) {
+    // Pointing at the sky by day still shows the stars that are up there.
+    const reveal = state.pointing && state.live && bodies()[0].alt > -12;
     frame = Renderer.draw(ctx, innerWidth, innerHeight, {
+      alwaysDark: reveal, night: reveal,
       view: state.view, date: state.date, place: state.place, lang: state.lang, bodies: bodies(),
       ...state.layers, selected: state.selected, clock: calm.matches ? 0 : now / 1000
     });
+    if (following()) paintFinder();
   }
   let previous = 0, drawn = 0, ticked = 0;
   function loop(now) {
@@ -49,11 +55,16 @@
     previous = now;
     if (state.playing) { setDate(new Date(state.date.getTime() + dt * 600), true); }
     else if (state.live && now - ticked > 1000) { ticked = now; state.date = new Date(); dirty = true; showTime(); }
+    if (following()) followPhone(dt);
+    // Keep the chosen object in the middle as the real sky turns.
+    if (state.locked && state.live && !flight && state.selected) { const p = aim(state.selected); if (p.alt > 2) { state.view.az = p.az; state.view.alt = p.alt; } }
     if (flight) {
-      const t = calm.matches ? 1 : Math.min(1, (now - flight.start) / 800), k = t * t * (3 - 2 * t);
+      const t = calm.matches ? 1 : Math.min(1, (now - flight.start) / 1100), k = t * t * (3 - 2 * t);
       state.view.az = (flight.from.az + flight.turn * k + 360) % 360;
       state.view.alt = flight.from.alt + (flight.to.alt - flight.from.alt) * k;
-      state.view.fov = flight.from.fov + (flight.to.fov - flight.from.fov) * k;
+      state.view.fov = flight.from.fov * (flight.to.fov / flight.from.fov) ** k;
+      state.view.roll = flight.from.roll * (1 - k);
+      state.view.cy = flight.from.cy + (flight.to.cy - flight.from.cy) * k;
       if (t === 1) flight = null;
       dirty = true;
     }
@@ -114,34 +125,158 @@
   }
 
   // ---------- Looking around ----------
-  const LOW = 6, limitView = v => { v.alt = Math.max(LOW, Math.min(90, v.alt)); v.fov = Math.max(12, Math.min(130, v.fov)); };
-  function flyTo(p, fov) {
-    const from = { ...state.view }, to = { az: p.az, alt: p.alt, fov: fov || state.view.fov };
-    // On a phone the panel covers the lower part, so keep the object above the middle.
-    if (innerWidth <= 820 && state.panel) to.alt -= to.fov * 0.2;
-    limitView(to);
-    flight = { from, to, start: performance.now(), turn: ((to.az - from.az + 540) % 360) - 180 };
+  const LOW = 2, limitView = v => { v.alt = Math.max(LOW, Math.min(90, v.alt)); v.fov = Math.max(12, Math.min(130, v.fov)); };
+  // The part of the screen that is free. On a phone the panel covers the lower part.
+  function freeArea() {
+    const top = phone() && state.panel ? 62 : 0, bottom = phone() && state.panel ? $('#panel').getBoundingClientRect().top : innerHeight;
+    return { middle: (top + bottom) / 2, height: bottom - top };
   }
-  function select(key, look = true) {
+  function flyTo(p, fov) {
+    const from = { roll: 0, cy: innerHeight / 2, ...state.view }, to = { az: p.az, alt: p.alt, fov, cy: freeArea().middle };
+    from.roll = Point.wrap(from.roll);
+    limitView(to);
+    flight = { from, to, start: performance.now(), turn: Point.wrap(to.az - from.az) };
+  }
+  // Where to look for an object: the middle of a constellation's lines, or the object itself.
+  function aim(key) {
+    if (key[0] !== 'c') return Guide.locate(key, state.date, state.place);
+    const e = Renderer.extent(key.slice(1));
+    return { ...Astro.toAltAz(Astro.apply(Astro.skyMatrix(state.date, state.place), e.v)), radius: e.radius };
+  }
+  // Choosing something stops all movement, brings it to the middle and zooms in.
+  function select(key) {
+    setPlaying(false);
     state.selected = key;
+    state.locked = false;
     dirty = true;
     openPanel('info');
-    if (!look) return;
-    const p = Guide.locate(key, state.date, state.place);
-    if (p.alt > 0) flyTo(p, key[0] === 'c' ? Math.min(state.view.fov, 65) : Math.min(state.view.fov, 55));
+    const p = aim(key);
+    if (p.alt < 0 && Guide.locate(key, state.date, state.place).alt < 0) return;
+    if (!homeFov) homeFov = state.view.fov;
+    const fov = p.radius ? Math.max(18, Math.min(110, innerHeight * p.radius / (0.42 * Math.min(innerWidth, freeArea().height)))) : key[0] === 'd' ? 18 : 26;
+    flyTo(p, fov);
+    state.locked = true;
   }
+
+  // ---------- Pointing the phone at the sky ----------
+  const sensor = { target: null, shown: null, turn: 0, compass: null, kind: '', found: false, timer: 0, lock: null };
+  const following = () => state.pointing && !state.panel;
+  const screenAngle = () => (screen.orientation ? screen.orientation.angle : window.orientation) || 0;
+  function onSensor(e) {
+    if (e.alpha === null || e.beta === null) return;
+    const absolute = e.type === 'deviceorientationabsolute' || e.absolute === true, apple = typeof e.webkitCompassHeading === 'number';
+    if (sensor.kind === 'absolute' && !absolute) return;
+    sensor.kind = absolute ? 'absolute' : apple ? 'apple' : 'relative';
+    let turn = sensor.turn;
+    if (apple && !absolute) {
+      // iPhones give the compass apart from the angles, and it is only reliable while the phone lies flat.
+      if (Point.isFlat(e.beta, e.gamma) && e.webkitCompassHeading >= 0) {
+        const c = Point.wrap(e.webkitCompassHeading - Point.topHeading(e.alpha, e.beta, e.gamma));
+        sensor.compass = sensor.compass === null ? c : sensor.compass + Point.wrap(c - sensor.compass) * 0.1;
+      }
+      if (sensor.compass === null) return;
+      turn += sensor.compass;
+    }
+    sensor.target = Point.basis(e.alpha, e.beta, e.gamma, screenAngle(), turn);
+  }
+  function followPhone(dt) {
+    if (!sensor.target) return;
+    sensor.shown = Point.blend(sensor.shown, sensor.target, 1 - Math.exp(-dt / 110));
+    Object.assign(state.view, Point.toView(sensor.shown), { cy: innerHeight / 2 });
+    dirty = true;
+  }
+  function hint(text) { if ($('#pointHint').textContent !== text) $('#pointHint').textContent = text; }
+  function paintFinder() {
+    if (!sensor.target) {
+      hint(sensor.kind === 'apple' ? T('ফোনটা একবার শুইয়ে ধরো, তারপর আকাশের দিকে তোলো।', 'Hold the phone flat for a moment, then raise it to the sky.') : T('কম্পাস খুঁজছি…', 'Looking for the compass…'));
+      return;
+    }
+    if (!state.selected) {
+      hint(sensor.kind === 'relative' ? T('এই ফোনে কম্পাস নেই। চাঁদ বা চেনা তারা টেনে আসল জায়গায় মেলাও।', 'No compass here. Drag the Moon or a star you know to its real place.')
+        : T(`${Guide.direction(state.view.az, 'bn')} দিকে তাকিয়ে আছ। না মিললে পাশে টেনে মেলাও।`, `Facing ${Guide.direction(state.view.az, 'en')}. Drag sideways if it is off.`));
+      return;
+    }
+    const p = aim(state.selected), name = Guide.name(state.selected, state.lang), t = Point.towards(frame.cam, Astro.fromAltAz(p.alt, p.az));
+    const near = t.away < (p.radius ? Math.max(8, p.radius * 0.6) : 7);
+    if (near) {
+      if (!sensor.found && navigator.vibrate) navigator.vibrate(80);
+      hint(T(`পেয়ে গেছ! এটাই ${name}।`, `Found it! This is ${name}.`));
+    } else {
+      const way = { left: ['বাঁ দিকে ঘোরো', 'turn left'], right: ['ডান দিকে ঘোরো', 'turn right'], up: ['আরও উপরে তোলো', 'aim higher'], down: ['একটু নিচে নামাও', 'aim lower'] }[t.way];
+      hint(name + ': ' + T(...way));
+      const angle = Math.atan2(-t.y, t.x), R = Math.min(innerWidth, innerHeight) * 0.3;
+      ctx.save();
+      ctx.translate(innerWidth / 2, innerHeight / 2);
+      ctx.rotate(angle);
+      ctx.fillStyle = '#f2b04a';
+      ctx.beginPath(); ctx.moveTo(R + 26, 0); ctx.lineTo(R - 8, -19); ctx.lineTo(R, 0); ctx.lineTo(R - 8, 19); ctx.fill();
+      ctx.restore();
+    }
+    sensor.found = near;
+  }
+  async function startPointing(key = null) {
+    if (!state.pointing) {
+      const D = window.DeviceOrientationEvent;
+      let refused = false;
+      if (D && D.requestPermission) { // iPhones and some newer browsers ask the owner first
+        // Even after a refusal, wait for the sensor: some browsers report it anyway.
+        try { refused = await D.requestPermission(true) !== 'granted'; } catch { refused = true; }
+      }
+      Object.assign(sensor, { target: null, shown: null, turn: 0, compass: null, kind: '' });
+      addEventListener('deviceorientationabsolute', onSensor);
+      addEventListener('deviceorientation', onSensor);
+      clearTimeout(sensor.timer);
+      sensor.timer = setTimeout(() => {
+        if (sensor.kind) return;
+        stopPointing();
+        notice(refused ? T('অনুমতি না দিলে ফোনের দিক জানা যায় না। আবার চাপ দিয়ে Allow বাছো।', 'The phone needs your permission to know where it points. Try again and choose Allow.') : T('এই ফোন বা ব্রাউজার দিক জানাচ্ছে না, তাই আঙুল দিয়ে টেনে দেখো।', 'This phone or browser does not report its direction. Drag the sky instead.'));
+      }, 4000);
+      state.pointing = true;
+      state.view.fov = 62;
+      if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => { if (state.pointing) sensor.lock = l; else l.release(); }).catch(() => {});
+    }
+    closePanel();
+    flight = null;
+    homeFov = 0;
+    goNow();
+    state.selected = key;
+    state.locked = false;
+    sensor.found = false;
+    state.view.fov = 62;
+    document.body.classList.add('pointing');
+    $('#pointBar').hidden = false;
+  }
+  function stopPointing() {
+    if (!state.pointing) return;
+    state.pointing = false;
+    clearTimeout(sensor.timer);
+    removeEventListener('deviceorientationabsolute', onSensor);
+    removeEventListener('deviceorientation', onSensor);
+    if (sensor.lock) { sensor.lock.release().catch(() => {}); sensor.lock = null; }
+    document.body.classList.remove('pointing');
+    $('#pointBar').hidden = true;
+    state.selected = null;
+    flyTo({ az: state.view.az, alt: Math.max(20, state.view.alt) }, state.view.fov);
+    if (bodies()[0].alt > -6) openAtNight();
+  }
+  const canPoint = 'DeviceOrientationEvent' in window && matchMedia('(pointer: coarse)').matches;
 
   const pointers = new Map();
   let moved = 0, pinch = 0;
   function turn(dx, dy) {
     const degrees = 1 / frame.cam.perDegree;
+    if (following()) { // dragging corrects the compass
+      sensor.turn -= dx * degrees / Math.max(0.25, Math.cos(state.view.alt * Astro.DEG));
+      return;
+    }
+    state.locked = false;
     state.view.az = (state.view.az - dx * degrees / Math.max(0.25, Math.cos(state.view.alt * Astro.DEG)) + 360) % 360;
     state.view.alt += dy * degrees;
     limitView(state.view);
     flight = null;
     dirty = true;
   }
-  function zoom(factor) { state.view.fov *= factor; limitView(state.view); flight = null; dirty = true; }
+  function zoom(factor) { homeFov = 0; state.view.fov *= factor; limitView(state.view); flight = null; dirty = true; }
   canvas.addEventListener('pointerdown', e => {
     try { canvas.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
     if (!pointers.size) moved = 0;
@@ -167,7 +302,7 @@
     pinch = 0;
     if (e.type === 'pointerup' && moved <= 5 && !pointers.size) {
       const key = Renderer.pick(frame.hits, e.clientX, e.clientY);
-      if (key) select(key, false); else closePanel();
+      if (key) select(key); else closePanel();
     }
   };
   canvas.addEventListener('pointerup', release);
@@ -210,7 +345,10 @@
     const inside = $('#panel').contains(document.activeElement);
     state.panel = null;
     state.selected = null;
+    state.locked = false;
     $('#panel').hidden = true;
+    if (state.pointing) { if (!state.live) goNow(); state.view.fov = 62; homeFov = 0; flight = null; }
+    else if (homeFov || (state.view.cy && state.view.cy !== innerHeight / 2) || flight) { flyTo(state.view, homeFov || state.view.fov); homeFov = 0; }
     if (inside && opener && opener.isConnected) opener.focus();
     dirty = true;
   }
@@ -290,6 +428,11 @@
     if (rise && set) { fact('উদয়', 'Rises', Guide.clock(rise, place, L)); fact('অস্ত', 'Sets', Guide.clock(set, place, L)); }
     else fact('উদয় ও অস্ত', 'Rising', p.alt > 0 ? T('কখনো ডোবে না', 'Never sets here') : T('এখান থেকে দেখা যায় না', 'Never rises here'));
     box.append(facts);
+    if (canPoint && Guide.locate(key, new Date(), place).alt > 0) {
+      const b = el('button', { type: 'button', className: 'wide primary', textContent: T('ফোন ঘুরিয়ে আকাশে খোঁজো', 'Find it by pointing the phone') });
+      b.onclick = () => startPointing(key);
+      box.append(b);
+    }
     if (p.alt < 0 && rise) {
       const b = el('button', { type: 'button', className: 'wide', textContent: T('যখন দেখা যাবে, সেই সময়ে যাও', 'Go to when it is up') });
       b.onclick = () => { setDate(new Date(rise.getTime() + 2 * 3600000)); select(key); };
@@ -368,6 +511,9 @@
   for (const b of $$('[data-panel]')) b.onclick = () => state.panel === b.dataset.panel ? closePanel() : openPanel(b.dataset.panel);
   for (const c of $$('[data-layer]')) c.onchange = () => { state.layers[c.dataset.layer] = c.checked; dirty = true; };
   $('#red').onchange = e => document.body.classList.toggle('red', e.target.checked);
+  $('#point').hidden = !canPoint;
+  $('#point').onclick = () => startPointing();
+  $('#stopPoint').onclick = stopPointing;
   $('#closePanel').onclick = closePanel;
   $('#lang').onclick = () => { state.lang = state.lang === 'bn' ? 'en' : 'bn'; store.set('lang', state.lang); applyLanguage(); };
   $('#searchText').oninput = fillSearch;
@@ -379,7 +525,7 @@
     if (y >= 1900 && y <= 2100) setDate(Astro.fromLocal(y, m, d, p.h, p.min, state.place));
   };
   addEventListener('keydown', e => { if (e.key === 'Escape') closePanel(); });
-  addEventListener('resize', resize);
+  addEventListener('resize', () => { state.view.cy = freeArea().middle; resize(); });
 
   // Canvas text does not trigger font loading, so ask for the fonts here.
   const fontsReady = Promise.all(['400 16px "Hind Siliguri"', '600 16px "Hind Siliguri"', '400 16px "Tiro Bangla"']

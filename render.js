@@ -39,11 +39,12 @@ const Renderer = (() => {
 
   function camera(view, w, h) {
     const f = Astro.fromAltAz(view.alt, view.az), a = view.az * DEG;
-    const r = [Math.cos(a), -Math.sin(a), 0];
-    const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+    const r0 = [Math.cos(a), -Math.sin(a), 0], roll = (view.roll || 0) * DEG, c = Math.cos(roll), n = Math.sin(roll);
+    const u0 = [r0[1] * f[2] - r0[2] * f[1], r0[2] * f[0] - r0[0] * f[2], r0[0] * f[1] - r0[1] * f[0]];
+    const r = r0.map((v, i) => c * v + n * u0[i]), u = r0.map((v, i) => c * u0[i] - n * v);
     const s = (view.radius || h / 2) / (2 * Math.tan(view.fov * DEG / 4)), cx = w / 2, cy = view.cy || h / 2;
     return {
-      f, s, cx, cy,
+      f, r, u, s, cx, cy,
       project(v) {
         const z = v[0] * f[0] + v[1] * f[1] + v[2] * f[2], k = 2 * s / Math.max(1e-4, 1 + z);
         return [cx + k * (v[0] * r[0] + v[1] * r[1] + v[2] * r[2]), cy - k * (v[0] * u[0] + v[1] * u[1] + v[2] * u[2]), z];
@@ -148,7 +149,8 @@ const Renderer = (() => {
     for (let d = -180; d < 180; d += 0.4) ridge.push(cam.project(Astro.fromAltAz(treeLine((view.az + d + 360) % 360), view.az + d)));
     ctx.fillStyle = dark;
     ctx.beginPath();
-    ctx.rect(-10, -10, w + 20, h + 20);
+    // Fill outside the ridge, or inside it when a phone points at the ground.
+    if (-view.alt < treeLine((view.az + 180) % 360)) ctx.rect(-10, -10, w + 20, h + 20);
     ridge.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
     ctx.closePath();
     ctx.fill('evenodd');
@@ -188,7 +190,7 @@ const Renderer = (() => {
 
   /*
    * opt: view {az, alt, fov}, date, place, lang, lines, names, milky,
-   *      ground, alwaysDark, selected, clock (seconds, for twinkling)
+   *      ground, alwaysDark, night (dark background for alwaysDark), selected, clock (seconds, for twinkling)
    * Returns the objects drawn, so a tap can be matched to one of them.
    */
   function draw(ctx, w, h, opt) {
@@ -202,6 +204,7 @@ const Renderer = (() => {
     const inside = (p, pad) => p[2] > -0.6 && p[0] > -pad && p[0] < w + pad && p[1] > -pad && p[1] < h + pad;
     const up = v => !opt.ground || v[2] > -0.03;
 
+    if (opt.night) { ctx.fillStyle = '#0a1024'; ctx.fillRect(0, 0, w, h); }
     if (!opt.alwaysDark) paintSky(ctx, cam, w, h, sun.v, sunAlt, moon.v, moonLight);
     if (opt.milky) paintMilkyWay(ctx, cam, m, w, h, dark * (1 - 0.75 * moonLight));
 
@@ -335,5 +338,11 @@ const Renderer = (() => {
     return best;
   }
 
-  return { draw, camera, pick, moonDisc };
+  // Middle and size of a constellation, from its lines (J2000).
+  function extent(id) {
+    const points = lines.find(l => l.id === id).parts.flat(), sum = [0, 1, 2].map(i => points.reduce((t, p) => t + p[i], 0)), len = Math.hypot(...sum), v = sum.map(x => x / len);
+    return { v, radius: Math.max(...points.map(p => Math.acos(Math.min(1, p[0] * v[0] + p[1] * v[1] + p[2] * v[2])))) / DEG };
+  }
+
+  return { draw, camera, pick, moonDisc, extent };
 })();

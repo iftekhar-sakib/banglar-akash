@@ -136,5 +136,17 @@ function textbook(ra, dec, date, place) {
   }
   check('The nightly guide has sights above the horizon all year', !bad, bad ? bad + ' nights failed' : '');
 }
+{
+  // Phone held in known ways: [alpha, beta, gamma, screen angle, expected azimuth, altitude]
+  const Point = require('./point.js');
+  const cases = [[0, 90, 0, 0, 0, 0], [90, 90, 0, 0, 270, 0], [270, 90, 0, 0, 90, 0], [0, 135, 0, 0, 0, 45], [180, 120, 0, 0, 180, 30], [90, 0, -90, 90, 0, 0], [270, 0, 90, 270, 0, 0]];
+  const bad = cases.filter(([a, b, g, s, az, alt]) => { const v = Point.toView(Point.basis(a, b, g, s)); return separation(v, { az, alt }) > 1e-4 || Math.abs(v.roll) > 1e-4; });
+  check('Phone direction in seven known positions', !bad.length, bad.map(String).join(' | '));
+  const turned = Point.toView(Point.basis(0, 120, 0, 0, 25));
+  check('Correcting the compass turns the view clockwise', separation(turned, { az: 25, alt: 30 }) < 1e-6 && Math.abs(turned.roll) < 1e-6);
+  check('Heading of a phone lying flat', Math.abs(Point.topHeading(270, 10, 5) - 90) < 1e-6);
+  const cam = Point.basis(0, 120, 0), way = (alt, az) => Point.towards(cam, Astro.fromAltAz(alt, az)).way;
+  check('Arrows point the right way', way(30, 60) === 'right' && way(30, 300) === 'left' && way(70, 0) === 'up' && way(5, 0) === 'down' && way(10, 170) === 'right' && way(10, 190) === 'left');
+}
 console.log(failed ? `\n${failed} failed` : '\nAll checks passed');
 process.exitCode = failed ? 1 : 0;

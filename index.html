@@ -79,8 +79,14 @@
     </div>
   </aside>
 
+  <div id="pointBar" hidden>
+    <p id="pointHint" role="status"></p>
+    <button id="stopPoint" data-en="Stop">থামাও</button>
+  </div>
+
   <footer>
     <div class="actions">
+      <button id="point" data-en="Point at the sky" hidden>আকাশে ধরো</button>
       <button data-panel="tonight" class="primary" data-en="What to see tonight">আজ রাতে কী দেখব</button>
       <button data-panel="birthday" data-en="Birthday sky">জন্মদিনের আকাশ</button>
     </div>
@@ -102,6 +108,7 @@
   <script src="astro.js"></script>
   <script src="guide.js"></script>
   <script src="render.js"></script>
+  <script src="point.js"></script>
   <script src="poster.js"></script>
   <script src="app.js"></script>
 </body>
