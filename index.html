@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>বাংলার আকাশ</title>
+  <meta name="description" content="বাংলায় রাতের আকাশ: তারা, গ্রহ, চাঁদ, গল্প আর জন্মদিনের আকাশ। The night sky in Bangla.">
+  <meta name="theme-color" content="#0a1024">
+  <meta property="og:title" content="বাংলার আকাশ">
+  <meta property="og:description" content="তোমার মাথার উপরের আকাশ, বাংলায়। আজ রাতে কী দেখবে, তারার গল্প আর জন্মদিনের আকাশ।">
+  <meta property="og:image" content="https://iftekhar-sakib.github.io/banglar-akash/screenshot.jpg">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a1024'/%3E%3Cpath d='M16 5l2.6 8.4L27 16l-8.4 2.6L16 27l-2.6-8.4L5 16l8.4-2.6z' fill='%23f2b04a'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="sky" tabindex="0" role="img" aria-label="রাতের আকাশের মানচিত্র"></canvas>
+
+  <header>
+    <h1 data-en="Banglar Akash">বাংলার আকাশ</h1>
+    <nav>
+      <button data-panel="search" data-en="Search">খুঁজি</button>
+      <button data-panel="settings" id="placeButton">ঢাকা</button>
+      <button id="lang" lang="en">English</button>
+    </nav>
+  </header>
+
+  <p id="notice" role="status" hidden></p>
+
+  <aside id="panel" aria-labelledby="panelTitle" hidden>
+    <div class="panel-head">
+      <h2 id="panelTitle"></h2>
+      <button id="closePanel" data-en="Close">বন্ধ</button>
+    </div>
+    <div class="panel-body">
+      <section id="p-tonight" hidden></section>
+      <section id="p-info" hidden></section>
+
+      <section id="p-search" hidden>
+        <label for="searchText" data-en="Star, planet or constellation">তারা, গ্রহ বা তারামণ্ডলের নাম</label>
+        <input id="searchText" type="search" autocomplete="off" placeholder="লুব্ধক">
+        <ul id="results" class="list"></ul>
+      </section>
+
+      <section id="p-birthday" hidden>
+        <p data-en="See how the stars stood on the night someone was born, and save it as a picture.">যে রাতে কেউ জন্মেছিল, সেই রাতের তারারা কোথায় ছিল দেখো। ছবি বানিয়ে উপহারও দিতে পারো।</p>
+        <form id="birthForm">
+          <label for="birthName" data-en="Name">নাম</label>
+          <input id="birthName" maxlength="40" autocomplete="off">
+          <label for="birthDate" data-en="Date of birth">জন্ম তারিখ</label>
+          <input id="birthDate" type="date" min="1900-01-01" max="2100-12-31" required>
+          <label for="birthTime" data-en="Time of birth (leave empty for 9 pm)">জন্মের সময় (জানা না থাকলে খালি রাখো, রাত ৯টা ধরা হবে)</label>
+          <input id="birthTime" type="time">
+          <label for="birthPlace" data-en="Place of birth">জন্মস্থান</label>
+          <select id="birthPlace" class="places"></select>
+          <button class="primary" data-en="Make the picture">ছবি বানাও</button>
+        </form>
+        <div id="posterBox" hidden>
+          <canvas id="poster" role="img" aria-label="জন্মদিনের আকাশের ছবি"></canvas>
+          <div class="row">
+            <button id="savePoster" class="primary" data-en="Save picture">ছবি সেভ করো</button>
+            <button id="visitNight" data-en="Visit that sky">সেই আকাশে যাও</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="p-settings" hidden>
+        <label for="place" data-en="Where are you?">তুমি কোথায়?</label>
+        <select id="place" class="places"></select>
+        <fieldset>
+          <legend data-en="Show in the sky">আকাশে কী দেখাবে</legend>
+          <label class="check"><input type="checkbox" data-layer="lines" checked> <span data-en="Constellation lines">তারামণ্ডলের রেখা</span></label>
+          <label class="check"><input type="checkbox" data-layer="names" checked> <span data-en="Names">নাম</span></label>
+          <label class="check"><input type="checkbox" data-layer="milky" checked> <span data-en="Milky Way">ছায়াপথ</span></label>
+          <label class="check"><input type="checkbox" data-layer="ground" checked> <span data-en="Village and horizon">গ্রাম আর দিগন্ত</span></label>
+        </fieldset>
+        <label class="check"><input type="checkbox" id="red"> <span data-en="Red light, for using outdoors in the dark">লাল আলো (অন্ধকারে বাইরে দেখার জন্য)</span></label>
+        <p class="small" data-en="Star names follow Bangla Wikipedia and the traditional nakshatra list. Positions are checked against NASA's JPL Horizons.">তারার নাম নেওয়া হয়েছে বাংলা উইকিপিডিয়া আর প্রচলিত নক্ষত্র-তালিকা থেকে। অবস্থান মিলিয়ে দেখা হয়েছে নাসার JPL Horizons-এর সাথে।</p>
+      </section>
+    </div>
+  </aside>
+
+  <footer>
+    <div class="actions">
+      <button data-panel="tonight" class="primary" data-en="What to see tonight">আজ রাতে কী দেখব</button>
+      <button data-panel="birthday" data-en="Birthday sky">জন্মদিনের আকাশ</button>
+    </div>
+    <div class="time">
+      <div class="when"><strong id="clock"></strong><span id="date"></span></div>
+      <input id="slider" type="range" min="0" max="1439" aria-label="সময়">
+      <div class="row">
+        <button id="play" data-en="Play">চালাও</button>
+        <button id="now" data-en="Now">এখন</button>
+        <input id="pickDate" type="date" min="1900-01-01" max="2100-12-31" aria-label="তারিখ">
+      </div>
+    </div>
+  </footer>
+
+  <noscript>এই পেজ চালাতে জাভাস্ক্রিপ্ট লাগবে।</noscript>
+  <script src="lib/astronomy.js"></script>
+  <script src="data.js"></script>
+  <script src="names.js"></script>
+  <script src="astro.js"></script>
+  <script src="guide.js"></script>
+  <script src="render.js"></script>
+  <script src="poster.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
